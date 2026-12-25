@@ -158,3 +158,37 @@ def present(routes: list[dict], lat: float, lon: float, tolerance_m: float) -> l
         start = lines[0][0]
         out.append({**route, "lines": lines, "distance_km": round(near, 1), "lat": start[0], "lon": start[1]})
     return sorted(out, key=lambda r: (r["distance_km"], r["name"]))
+
+
+def norwegian_places(body: dict) -> list[dict]:
+    """Kartverket's place name register."""
+    out = []
+    for place in body.get("navn", []):
+        point = place.get("representasjonspunkt") or {}
+        if "nord" not in point:
+            continue
+        town = ", ".join(k["kommunenavn"] for k in place.get("kommuner", [])[:1])
+        out.append({"name": place["skrivemåte"], "lat": point["nord"], "lon": point["øst"],
+                    "place": ", ".join(filter(None, [place.get("navneobjekttype"), town]))})
+    return out
+
+
+def world_places(body: dict) -> list[dict]:
+    """Photon (OpenStreetMap). Norway is left to Kartverket."""
+    out = []
+    for feature in body.get("features", []):
+        tags = feature.get("properties") or {}
+        if not tags.get("name") or tags.get("countrycode") == "NO":
+            continue
+        lon, lat = feature["geometry"]["coordinates"]
+        parts = [tags.get("city"), tags.get("state"), tags.get("country")]
+        out.append({"name": tags["name"], "lat": lat, "lon": lon,
+                    "place": ", ".join(dict.fromkeys(p for p in parts if p and p != tags["name"]))})
+    return out
+
+
+def merge_places(norway: list[dict], world: list[dict], query: str, limit: int = 10) -> list[dict]:
+    """Both sources get room, either fills what the other leaves, and exact names come first."""
+    first = norway[: max(limit // 2, limit - len(world))]
+    picked = first + world[: limit - len(first)]
+    return sorted(picked, key=lambda p: p["name"].casefold() != query.strip().casefold())

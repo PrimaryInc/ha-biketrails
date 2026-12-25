@@ -34,10 +34,11 @@ def answer(msg):
         found = routes(trails.route_query(msg["route_id"], msg["name"], msg["lat"], msg["lon"]), 3)
         return {**found[0], "id": msg["route_id"]}
     if kind == "places":
-        found = curl("-G", "https://ws.geonorge.no/stedsnavn/v1/navn", "-d", "fuzzy=false", "-d", "treffPerSide=8",
-                     "-d", "utkoordsys=4258", "--data-urlencode", f"sok={msg['query']}*")["navn"]
-        return [{"name": p["skrivemåte"], "lat": p["representasjonspunkt"]["nord"],
-                 "lon": p["representasjonspunkt"]["øst"], "place": p["navneobjekttype"]} for p in found]
+        norway = curl("-G", "https://ws.geonorge.no/stedsnavn/v1/navn", "-d", "fuzzy=false", "-d", "treffPerSide=10",
+                      "-d", "utkoordsys=4258", "--data-urlencode", f"sok={msg['query']}*")
+        world = curl("-G", "https://photon.komoot.io/api", "-d", "limit=10", "-d", "lang=en",
+                     "--data-urlencode", f"q={msg['query']}")
+        return trails.merge_places(trails.norwegian_places(norway), trails.world_places(world), msg["query"])
     if msg["type"].endswith("/set"):
         if msg["favorite"]:
             FAVORITES[msg["route_id"]] = {"id": msg["route_id"], **{k: msg[k] for k in ("name", "lat", "lon")}}

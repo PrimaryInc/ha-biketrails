@@ -43,7 +43,7 @@ much less often. Off-route warnings vibrate where the phone allows it.
 
 - Trails are only as complete as OpenStreetMap. Lengths are approximate and many trails have no difficulty rating.
 - There are no live trail conditions.
-- Place search uses Kartverket and only finds places in Norway.
+- Place search sends what you type to Kartverket (Norway) and Photon by komoot (rest of the world).
 - The public Overpass server is shared; a large search can take a while or fail when it is busy.
 
 Route data © OpenStreetMap contributors (ODbL). Map tiles © Kartverket or OpenStreetMap contributors.

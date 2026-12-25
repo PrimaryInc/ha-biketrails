@@ -7,6 +7,20 @@ const LANG_KEY = "biketrails-card-language";
 const KIND_KEY = "biketrails-card-kind";
 const LENGTH_KEY = "biketrails-card-length";
 const COLOURS = { road: "#e8590c", unknown: "#8e24aa", levels: ["#2e9d3a", "#1e88e5", "#d32f2f", "#111111"] };
+// Rough outline [lat, lon]: follows the land border, generous out at sea.
+const NORWAY = [
+  [57.7, 6.5], [58.7, 10.3], [59.05, 10.95], [59.1, 11.45], [58.9, 11.65], [59.25, 11.8], [59.85, 11.9],
+  [60.05, 12.5], [60.5, 12.6], [61.05, 12.75], [61.35, 12.85], [61.6, 12.55], [61.75, 12.2], [62.6, 12.05],
+  [63.05, 12.0], [63.35, 12.1], [63.6, 12.6], [64.0, 12.9], [64.05, 13.95], [64.6, 14.15], [65.1, 14.3],
+  [65.7, 14.55], [66.15, 14.65], [66.55, 15.5], [67.2, 16.25], [67.95, 17.3], [68.15, 18.1], [68.4, 18.15],
+  [68.55, 19.9], [69.05, 20.55], [69.3, 21.3], [68.9, 22.3], [68.65, 23.2], [68.75, 24.9], [69.3, 25.8],
+  [69.9, 26.5], [70.05, 27.9], [69.65, 29.2], [69.05, 28.95], [69.35, 30.1], [69.8, 30.9], [70.4, 31.6],
+  [71.4, 28], [71.4, 23], [70, 16], [67, 10], [63, 4], [59, 4],
+];
+const inNorway = (lat, lon) => NORWAY.reduce((inside, [aLat, aLon], i) => {
+  const [bLat, bLon] = NORWAY[(i + 1) % NORWAY.length];
+  return aLat > lat !== bLat > lat && lon < aLon + ((lat - aLat) / (bLat - aLat)) * (bLon - aLon) ? !inside : inside;
+}, false);
 const LENGTHS = { any: [0, Infinity], short: [0, 10], medium: [10, 30], long: [30, Infinity] };
 const TEXT = {
   en: {
@@ -787,7 +801,7 @@ class BiketrailsCard extends HTMLElement {
 
     // Kartverket covers Norway; elsewhere use OpenStreetMap's tiles.
     const [lat0, lon0] = unproject(v.x, v.y);
-    const norway = lat0 > 57.8 && lat0 < 71.5 && lon0 > 4 && lon0 < 31.5 && !(lat0 < 69 && lon0 > 12.8);
+    const norway = inNorway(lat0, lon0);
     const source = this._config.map === "osm" || (this._config.map !== "kartverket" && !norway) ? OSM : KARTVERKET;
     this._credit.textContent = source === OSM ? "© OpenStreetMap contributors" : "© Kartverket · routes © OpenStreetMap";
     const tz = Math.min(source === OSM ? 19 : 18, Math.round(v.z)), n = 2 ** tz, size = world / n;

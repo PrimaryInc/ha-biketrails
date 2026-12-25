@@ -50,3 +50,17 @@ def test_route_query_escapes_names():
 def test_clamp_box():
     box = trails.clamp_box({"min_lat": 55, "max_lat": 65, "min_lon": 0, "max_lon": 20})
     assert round((box["max_lat"] - box["min_lat"]) * 111.32) == 50
+
+
+def test_places_skip_norway_from_the_world_source_and_share_the_list():
+    feature = {"geometry": {"coordinates": [-109.5, 38.6]},
+               "properties": {"name": "Moab", "state": "Utah", "country": "United States", "countrycode": "US"}}
+    norwegian = {"geometry": {"coordinates": [10, 60]}, "properties": {"name": "X", "countrycode": "NO"}}
+    (place,) = trails.world_places({"features": [feature, norwegian]})
+    assert (place["lat"], place["lon"], place["place"]) == (38.6, -109.5, "Utah, United States")
+    norway = [{"name": f"Moaberg {i}"} for i in range(10)]
+    world = [{"name": "Moab"}] + [{"name": f"Moabit {i}"} for i in range(9)]
+    merged = trails.merge_places(norway, world, "moab ")
+    assert len(merged) == 10 and merged[0]["name"] == "Moab" and merged[1]["name"] == "Moaberg 0"
+    assert trails.merge_places(norway, [], "x") == norway
+    assert trails.merge_places([], world, "x") == world

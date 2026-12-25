@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import trails
-from .const import CACHE_SECONDS, OVERPASS_URL, PLACES_URL, USER_AGENT
+from .const import CACHE_SECONDS, OVERPASS_URL, PLACES_URL, USER_AGENT, WORLD_PLACES_URL
 
 
 class BiketrailsError(Exception):
@@ -58,23 +58,25 @@ class Overpass:
         raise BiketrailsError("OpenStreetMap is busy. Try again shortly.")
 
 
-async def search_places(hass: HomeAssistant, query: str) -> list[dict]:
-    params = {"sok": f"{query}*", "fuzzy": "false", "treffPerSide": "15", "utkoordsys": "4258"}
+async def _get_places(hass: HomeAssistant, url: str, params: dict, parse) -> list[dict]:
     try:
         async with async_get_clientsession(hass).get(
-            PLACES_URL, params=params, headers={"User-Agent": USER_AGENT},
-            timeout=aiohttp.ClientTimeout(total=15),
+            url, params=params, headers={"User-Agent": USER_AGENT}, timeout=aiohttp.ClientTimeout(total=10),
         ) as response:
             response.raise_for_status()
-            found = (await response.json())["navn"]
+            return parse(await response.json())
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as err:
         raise BiketrailsError(f"Place search failed: {err}") from err
-    out = []
-    for place in found:
-        point = place.get("representasjonspunkt") or {}
-        if "nord" not in point:
-            continue
-        town = ", ".join(k["kommunenavn"] for k in place.get("kommuner", [])[:1])
-        out.append({"name": place["skrivemåte"], "lat": point["nord"], "lon": point["øst"],
-                    "place": ", ".join(filter(None, [place.get("navneobjekttype"), town]))})
-    return out[:8]
+
+
+async def search_places(hass: HomeAssistant, query: str) -> list[dict]:
+    """Norwegian and worldwide places; one source failing does not hide the other."""
+    found = await asyncio.gather(
+        _get_places(hass, PLACES_URL, {"sok": f"{query}*", "fuzzy": "false", "treffPerSide": "10",
+                                       "utkoordsys": "4258"}, trails.norwegian_places),
+        _get_places(hass, WORLD_PLACES_URL, {"q": query, "limit": "10", "lang": "en"}, trails.world_places),
+        return_exceptions=True,
+    )
+    if all(isinstance(f, BaseException) for f in found):
+        raise found[0]
+    return trails.merge_places(*([] if isinstance(f, BaseException) else f for f in found), query)
