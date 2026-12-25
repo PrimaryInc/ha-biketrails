@@ -1,0 +1,13 @@
+{
+  "domain": "biketrails",
+  "name": "Biketrails",
+  "codeowners": ["@PrimaryInc"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "websocket_api"],
+  "documentation": "https://github.com/PrimaryInc/ha-biketrails",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/PrimaryInc/ha-biketrails/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

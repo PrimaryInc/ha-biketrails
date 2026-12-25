@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sykkelstier",
+        "data": {
+          "location_entity": "Sted",
+          "radius_km": "Radius"
+        },
+        "data_description": {
+          "location_entity": "Hjemmesonen, eller en person eller enhetssporer som skal følges."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sykkelstier",
+        "data": {
+          "location_entity": "Sted",
+          "radius_km": "Radius"
+        },
+        "data_description": {
+          "location_entity": "Hjemmesonen, eller en person eller enhetssporer som skal følges."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "nearby": {
+        "name": "Ruter i nærheten",
+        "unit_of_measurement": "ruter"
+      },
+      "nearest": {
+        "name": "Nærmeste rute"
+      }
+    }
+  }
+}

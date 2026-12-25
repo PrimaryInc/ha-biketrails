@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bike trails",
+        "data": {
+          "location_entity": "Location",
+          "radius_km": "Radius"
+        },
+        "data_description": {
+          "location_entity": "Home zone, or a person or device tracker to follow."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bike trails",
+        "data": {
+          "location_entity": "Location",
+          "radius_km": "Radius"
+        },
+        "data_description": {
+          "location_entity": "Home zone, or a person or device tracker to follow."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "nearby": {
+        "name": "Routes nearby",
+        "unit_of_measurement": "routes"
+      },
+      "nearest": {
+        "name": "Nearest route"
+      }
+    }
+  }
+}
