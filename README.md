@@ -30,11 +30,15 @@ type: custom:biketrails-card
 
 ## Follow mode
 
-Select a route and press **Follow**. The card uses the phone's own GPS, so:
+Select a route and press **Follow**. While you ride, the panel shows whether you are on the route, distance
+ridden, time and speed, and says so if GPS goes quiet or is weak. The card uses the phone's own GPS, so:
 
 - open Home Assistant over **https**,
 - allow the Companion app (or browser) to use your location,
 - keep the card on screen. It asks the phone to stay awake, and stops following when you leave the view.
+
+If the app closes or reloads mid-ride, press **Resume** within 30 minutes to carry on with the same route,
+time and distance.
 
 If live GPS is not available, the card shows the location the Companion app reports for you, which updates
 much less often. Off-route warnings vibrate where the phone allows it.

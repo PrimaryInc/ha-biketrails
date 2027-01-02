@@ -6,6 +6,10 @@ const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const LANG_KEY = "biketrails-card-language";
 const KIND_KEY = "biketrails-card-kind";
 const LENGTH_KEY = "biketrails-card-length";
+const TRIP_KEY = "biketrails-card-follow";
+const TRIP_ROUTE_KEY = "biketrails-card-follow-route";
+const RESUME_MS = 30 * 60000;
+const STALE_MS = 30000;
 const COLOURS = { road: "#e8590c", unknown: "#8e24aa", levels: ["#2e9d3a", "#1e88e5", "#d32f2f", "#111111"] };
 // Rough outline [lat, lon]: follows the land border, generous out at sea.
 const NORWAY = [
@@ -34,6 +38,9 @@ const TEXT = {
     addFav: "Add to favourites", removeFav: "Remove from favourites", favFailed: "Could not save favourite",
     follow: "▶ Follow", stop: "■ Stop", waiting: "Waiting for GPS…", speed: "km/h", ridden: "ridden",
     onRoute: "On route", offRoute: "Off route", toRoute: "To route", accuracy: "GPS ±",
+    resume: "▶ Resume", interrupted: "Interrupted ride", elapsed: "time", following: "Following", weakGps: "Weak GPS",
+    stale: (age) => `No new position for ${age}`, denied: "Location is blocked. Allow it for Home Assistant in the phone settings.",
+    awake: "Screen stays on", sleeps: "Keep the screen on yourself: following stops when it turns off",
     fallback: (name) => `Live GPS is not available here. Showing ${name}, which updates less often.`,
     noGps: "No position available. Allow location for the app and use an https address.",
     route: "route", path: "path", legend: ["Road / touring", "MTB 0", "MTB 1", "MTB 2", "MTB 3+", "MTB ?"],
@@ -49,6 +56,9 @@ const TEXT = {
     addFav: "Legg til i favoritter", removeFav: "Fjern fra favoritter", favFailed: "Kunne ikke lagre favoritt",
     follow: "▶ Følg", stop: "■ Stopp", waiting: "Venter på GPS…", speed: "km/t", ridden: "syklet",
     onRoute: "På ruta", offRoute: "Utenfor ruta", toRoute: "Til ruta", accuracy: "GPS ±",
+    resume: "▶ Fortsett", interrupted: "Avbrutt tur", elapsed: "tid", following: "Følger", weakGps: "Svakt GPS-signal",
+    stale: (age) => `Ingen ny posisjon på ${age}`, denied: "Posisjon er blokkert. Tillat det for Home Assistant i telefonens innstillinger.",
+    awake: "Skjermen holdes på", sleeps: "Hold skjermen på selv: sporingen stopper når den slukkes",
     fallback: (name) => `Direkte GPS er ikke tilgjengelig. Viser ${name}, som oppdateres sjeldnere.`,
     noGps: "Ingen posisjon. Gi appen tilgang til posisjon og bruk en https-adresse.",
     route: "rute", path: "sti", legend: ["Vei / tur", "Terreng 0", "Terreng 1", "Terreng 2", "Terreng 3+", "Terreng ?"],
@@ -89,6 +99,18 @@ const distanceTo = (point, lines) => {
   return best;
 };
 const nice = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+const clock = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const two = (n) => String(n).padStart(2, "0");
+  return `${s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}` : Math.floor(s / 60)}:${two(s % 60)}`;
+};
+// A ride the app closed or reloaded in the middle of, if it is recent enough to continue.
+const savedTrip = () => {
+  try {
+    const trip = JSON.parse(localStorage.getItem(TRIP_KEY));
+    return trip && Date.now() - trip.at < RESUME_MS ? trip : null;
+  } catch { return null; }
+};
 
 const STYLE = `
   ha-card{overflow:hidden}
@@ -121,9 +143,14 @@ const STYLE = `
   .bar{display:flex;gap:12px;align-items:center;padding:8px 16px}
   .stage.full .bar{padding-bottom:calc(8px + var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))}
   .bar>button{flex:none;font-weight:600;padding:10px 18px;border:0;background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff)}
+  .bar>.resume{background:transparent;color:var(--primary-text-color);border:1px solid var(--divider-color)}
   .status{flex:1;min-width:0}
-  .status b{font-size:1.15em}
-  .status.off b{color:#d32f2f}
+  .stage.following .bar{flex-direction:column;align-items:stretch;gap:8px}
+  .banner{padding:8px 12px;border-radius:8px;font-weight:700;font-size:1.15em;background:#1b5e20;color:#fff}
+  .banner.off{background:#b71c1c}
+  .banner.wait{background:#455a64}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;padding:6px 0}
+  .stats b{display:block;font-size:1.6em}
   .legend{display:flex;flex-wrap:wrap;gap:4px 12px;padding:8px 16px;font-size:.8em}
   .legend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:4px;vertical-align:middle}
   .list{max-height:340px;overflow:auto}
@@ -145,7 +172,7 @@ class BiketrailsCard extends HTMLElement {
     this._favorites = this._favorites || [];
     this._tiles = this._tiles || new Map();
     if (this.shadowRoot) {
-      this._stopFollow();
+      this._stopFollow(true);
       this.shadowRoot.innerHTML = "";
       this._built = this._loaded = false;
       this._data = this._browse = this._selected = this._view = null;
@@ -177,6 +204,7 @@ class BiketrailsCard extends HTMLElement {
     // Trails change rarely; this only picks up a new centre when the followed person has moved.
     this._timer = setInterval(() => this._hass && !this._following && this._load(), 300000);
     if (this._map) this._observer?.observe(this._map);
+    if (this._status) this._renderStatus();
   }
 
   disconnectedCallback() {
@@ -184,7 +212,7 @@ class BiketrailsCard extends HTMLElement {
     window.removeEventListener("keydown", this._escape);
     clearInterval(this._timer);
     this._observer?.disconnect();
-    this._stopFollow();
+    this._stopFollow(true);
     this._setFull(false);
   }
 
@@ -261,8 +289,15 @@ class BiketrailsCard extends HTMLElement {
     const bar = el("div", "bar");
     this._status = el("div", "status");
     this._followBtn = el("button", "", t.follow);
-    this._followBtn.addEventListener("click", () => (this._following ? this._stopFollow() : this._startFollow()));
-    bar.append(this._status, this._followBtn);
+    this._followBtn.addEventListener("click", () => {
+      if (!this._following) return this._startFollow();
+      this._stopFollow();
+      this._setFull(false);
+    });
+    this._resumeBtn = el("button", "resume", t.resume);
+    this._resumeBtn.hidden = true;
+    this._resumeBtn.addEventListener("click", () => this._startFollow(savedTrip()));
+    bar.append(this._status, this._resumeBtn, this._followBtn);
     this._stage.append(this._map, bar);
 
     const legend = el("div", "legend");
@@ -284,7 +319,7 @@ class BiketrailsCard extends HTMLElement {
   }
 
   _rebuild() {
-    this._stopFollow();
+    this._stopFollow(true);
     this._setFull(false);
     this._observer?.disconnect();
     this.shadowRoot.innerHTML = "";
@@ -539,15 +574,26 @@ class BiketrailsCard extends HTMLElement {
     this._draw();
   }
 
-  _startFollow() {
+  _startFollow(trip) {
+    if (trip) {
+      try { this._selected = JSON.parse(localStorage.getItem(TRIP_ROUTE_KEY)); } catch { this._selected = null; }
+      this._refresh();
+    }
     this._following = true;
-    this._free = this._fallback = this._wasOn = this._off = false;
-    this._ridden = 0;
+    this._free = this._fallback = this._wasOn = this._off = this._denied = this._awake = false;
+    this._ridden = trip?.ridden || 0;
+    this._started = trip?.start || Date.now();
     this._me = this._anchor = null;
-    this._gpsError = null;
+    this._course = this._gap = this._tripRoute = undefined;
+    this._offCount = 0;
+    this._stage.classList.add("following");
+    this._map.style.height = `min(${this._config.height}px, 55vh)`;
     this._setFull(true);
     this._hereBtn.hidden = true;
     this._followBtn.textContent = this._t.stop;
+    // Once a second: elapsed time, and noticing that positions have stopped arriving.
+    this._tick = setInterval(() => { this._saveTrip(); this._renderStatus(); }, 1000);
+    this._saveTrip();
     this._keepAwake();
     this._renderStatus();
     if (!window.isSecureContext || !navigator.geolocation) return this._useEntity();
@@ -558,14 +604,21 @@ class BiketrailsCard extends HTMLElement {
       }),
       (err) => {
         // A timeout or a short loss of signal recovers by itself.
+        this._denied = err.code === 1;
         if (err.code === 1 || (err.code === 2 && !this._me)) this._useEntity();
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 },
     );
   }
 
-  _stopFollow() {
+  // keep: interrupted rather than stopped by the rider.
+  _stopFollow(keep) {
     if (!this._following) return;
+    if (keep) this._saveTrip();
+    else try { localStorage.removeItem(TRIP_KEY); localStorage.removeItem(TRIP_ROUTE_KEY); } catch { /* private mode */ }
+    clearInterval(this._tick);
+    this._stage.classList.remove("following");
+    this._map.style.height = `${this._config.height}px`;
     this._following = this._fallback = false;
     if (this._watch != null) navigator.geolocation.clearWatch(this._watch);
     this._watch = null;
@@ -577,8 +630,30 @@ class BiketrailsCard extends HTMLElement {
   }
 
   async _keepAwake() {
-    try { this._lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed, e.g. low battery */ }
-    if (!this._following) this._lock?.release().catch(() => {});
+    let lock = null;
+    try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed, e.g. low battery */ }
+    if (!this._following) return lock?.release().catch(() => {});
+    this._lock = lock;
+    this._awake = !!lock;
+    lock?.addEventListener("release", () => {
+      if (this._lock !== lock) return;
+      this._awake = false;
+      this._renderStatus();
+    });
+    this._renderStatus();
+  }
+
+  // The route is written only when it changes; it lets a ride resume without signal.
+  _saveTrip() {
+    try {
+      if (this._tripRoute !== this._selected) {
+        this._tripRoute = this._selected;
+        localStorage.setItem(TRIP_ROUTE_KEY, JSON.stringify(this._selected?.lines ? this._selected : null));
+      }
+      localStorage.setItem(TRIP_KEY, JSON.stringify({
+        name: this._selected?.name, start: this._started, ridden: this._ridden, at: Date.now(),
+      }));
+    } catch { /* private mode or full storage */ }
   }
 
   // Companion app location of the signed-in user, or of the entry's tracker.
@@ -622,15 +697,23 @@ class BiketrailsCard extends HTMLElement {
     }
     const first = !this._me;
     this._me = fix;
+    this._received = Date.now();
+    if (this._gapRoute !== this._selected?.id) {
+      this._gapRoute = this._selected?.id;
+      this._wasOn = this._off = false;
+      this._offCount = 0;
+    }
     if (this._selected?.lines) {
       const gap = distanceTo(fix.at, this._selected.lines);
-      const off = gap > Math.max(40, Math.min(fix.acc, 100));
+      const away = gap > Math.max(40, Math.min(fix.acc, 100));
+      this._offCount = away ? this._offCount + 1 : 0;
+      const off = away && (!this._wasOn || this._fallback || this._offCount >= 2);
       // Warn once, and only after having been on the route.
       if (off && !this._off && this._wasOn) {
         navigator.vibrate?.([200, 100, 200]);
         window.dispatchEvent(new CustomEvent("haptic", { detail: "warning" })); // companion app
       }
-      this._wasOn = this._wasOn || !off;
+      this._wasOn = this._wasOn || !away;
       this._off = off;
       this._gap = gap;
     }
@@ -643,25 +726,51 @@ class BiketrailsCard extends HTMLElement {
     const t = this._t;
     const route = this._selected;
     const status = this._status;
-    status.classList.toggle("off", !!(this._following && route && this._off && this._wasOn));
     if (!this._following) {
-      status.replaceChildren(el("div", "", route?.name || ""), el("div", "sub", route ? this._describe(route) : ""));
+      const trip = savedTrip();
+      this._resumeBtn.hidden = !trip;
+      const lines = [el("div", "", route?.name || ""), el("div", "sub", route ? this._describe(route) : "")];
+      if (trip) {
+        lines.push(el("div", "sub", [t.interrupted, trip.name, `${(trip.ridden / 1000).toFixed(1)} km ${t.ridden}`].filter(Boolean).join(" · ")));
+      }
+      status.replaceChildren(...lines);
       return;
     }
-    if (!this._me) {
-      status.replaceChildren(el("div", "", this._fallback && !this._tracker ? t.noGps : t.waiting));
-      return;
+    this._resumeBtn.hidden = true;
+    const me = this._me;
+    // Live GPS arrives every second or so; a companion app location much less often.
+    const age = me ? Date.now() - (this._fallback ? me.time : this._received) : 0;
+    const stale = age > (this._fallback ? 10 * STALE_MS : STALE_MS);
+    let kind = "", text;
+    if (!me) {
+      kind = "wait";
+      text = this._fallback && !this._tracker ? (this._denied ? t.denied : t.noGps) : t.waiting;
+    } else if (stale) {
+      kind = "wait";
+      text = t.stale(clock(age));
+    } else if (route?.lines && this._off) {
+      kind = "off";
+      text = `⚠ ${this._wasOn ? t.offRoute : t.toRoute}: ${nice(this._gap)}`;
+    } else {
+      text = route?.lines ? `✓ ${t.onRoute}` : t.following;
     }
-    const parts = [];
-    if (this._me.speed != null && this._me.speed >= 0) parts.push(`${Math.round(this._me.speed * 3.6)} ${t.speed}`);
-    parts.push(`${(this._ridden / 1000).toFixed(1)} km ${t.ridden}`, `${t.accuracy}${Math.round(this._me.acc)} m`);
-    const head = el("b", "", route?.lines
-      ? (this._off ? `${this._wasOn ? t.offRoute : t.toRoute}: ${nice(this._gap)}` : t.onRoute)
-      : parts.shift());
-    status.replaceChildren(head, el("div", "sub", [route?.name, ...parts].filter(Boolean).join(" · ")));
-    if (this._fallback) {
-      status.append(el("div", "sub", t.fallback(this._hass.states[this._tracker]?.attributes.friendly_name || this._tracker)));
+    const stats = el("div", "stats");
+    const speed = me?.speed != null && me.speed >= 0 && !stale ? String(Math.round(me.speed * 3.6)) : "–";
+    for (const [value, label] of [
+      [`${(this._ridden / 1000).toFixed(1)} km`, t.ridden], [clock(Date.now() - this._started), t.elapsed], [speed, t.speed],
+    ]) {
+      const cell = el("div");
+      cell.append(el("b", "", value), el("span", "sub", label));
+      stats.append(cell);
     }
+    const gps = me && `${t.accuracy}${Math.round(me.acc)} m${me.acc > 40 ? ` · ${t.weakGps}` : ""}`;
+    const notes = [[route?.name, gps].filter(Boolean).join(" · ")];
+    if (this._fallback && this._denied && this._tracker) notes.push(t.denied);
+    if (this._fallback && this._tracker) {
+      notes.push(t.fallback(this._hass.states[this._tracker]?.attributes.friendly_name || this._tracker));
+    }
+    notes.push(this._awake ? t.awake : t.sleeps);
+    status.replaceChildren(el("div", `banner ${kind}`, text), stats, ...notes.filter(Boolean).map((n) => el("div", "sub", n)));
   }
 
   // ◎: while following it recentres; otherwise it shows where you are once.

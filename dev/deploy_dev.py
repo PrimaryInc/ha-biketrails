@@ -29,6 +29,9 @@ RENAMES = [
 
 if not (CONFIG / "custom_components").is_dir():
     sys.exit(f"SHARE NOT MOUNTED: {CONFIG}")
+# Mount names move around. Only deploy to the Home Assistant that already runs Biketrails.
+if not (CONFIG / "custom_components/biketrails").is_dir():
+    sys.exit(f"{CONFIG} has no Biketrails installed, so it is probably another Home Assistant")
 
 files = {}
 for f in SRC.rglob("*"):

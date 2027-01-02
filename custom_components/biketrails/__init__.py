@@ -22,7 +22,7 @@ from .favorites import Favorites
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.SENSOR]
 CARD_URL = f"/{DOMAIN}_static/biketrails-card.js"
-CARD_VERSION = "0.1.1"
+CARD_VERSION = "0.1.2"
 
 LAT = vol.All(vol.Coerce(float), vol.Range(-90, 90))
 LON = vol.All(vol.Coerce(float), vol.Range(-180, 180))
